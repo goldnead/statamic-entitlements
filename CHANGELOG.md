@@ -4,6 +4,16 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this package
 follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.8.3] — 2026-11-30
+
+### Changed
+
+- A failure while the automation triggers or the webhook manager triggers are registered is now reported through `report()` as a `ListenerFailed`, naming the trigger, instead of a `Log::warning`.
+
+### Upgrading
+
+- No migration, no new config key. Registration failures now reach the exception handler instead of the log only. The Control Panel bundle is unchanged.
+
 ## [1.8.2] — 2026-11-18
 
 ### Fixed
