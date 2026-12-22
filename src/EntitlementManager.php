@@ -29,6 +29,7 @@ use Goldnead\IdentityContracts\Identity;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use Throwable;
 
@@ -186,7 +187,7 @@ class EntitlementManager
         $entitlement->refresh();
 
         try {
-            $this->events->dispatch(new EntitlementGranted($entitlement, EntitlementState::Pending, $actor));
+            $this->announce(new EntitlementGranted($entitlement, EntitlementState::Pending, $actor));
         } catch (Throwable $e) {
             // Ein Listener ist gescheitert (die Zustellung des Downloads zum
             // Beispiel). Bliebe der Claim stehen, gewaenne der Retry der Queue
@@ -287,7 +288,7 @@ class EntitlementManager
             'announced_state' => EntitlementState::Active->value,
         ])->save();
 
-        $this->events->dispatch(new EntitlementRenewed($entitlement->fresh() ?? $entitlement, $bisher, $actor));
+        $this->announce(new EntitlementRenewed($entitlement->fresh() ?? $entitlement, $bisher, $actor));
 
         return $entitlement->fresh() ?? $entitlement;
     }
@@ -341,7 +342,7 @@ class EntitlementManager
         $event = new EntitlementRevoked($entitlement, $reason, $previous, $actor);
 
         try {
-            $this->events->dispatch($event);
+            $this->announce($event);
         } catch (Throwable $e) {
             // Der Entzug bleibt: fail closed ist die einzige sichere Richtung.
             // Aber ein gescheiterter Listener (die Mail an den Kunden) darf
@@ -388,7 +389,7 @@ class EntitlementManager
         if ($entitlement->state() === EntitlementState::Active) {
             $entitlement->forceFill(['announced_state' => EntitlementState::Active->value])->saveQuietly();
 
-            $this->events->dispatch(new EntitlementGranted($entitlement, EntitlementState::Revoked, $actor));
+            $this->announce(new EntitlementGranted($entitlement, EntitlementState::Revoked, $actor));
         }
 
         return true;
@@ -864,14 +865,44 @@ class EntitlementManager
         $entitlement->forceFill(['announced_state' => $state->value])->saveQuietly();
 
         if ($state === EntitlementState::Active) {
-            $this->events->dispatch(new EntitlementGranted($entitlement, null, $actor));
+            $this->announce(new EntitlementGranted($entitlement, null, $actor));
 
             return;
         }
 
         if ($state === EntitlementState::Pending && $wanted === EntitlementState::Pending) {
-            $this->events->dispatch(new EntitlementPending($entitlement, null, $actor));
+            $this->announce(new EntitlementPending($entitlement, null, $actor));
         }
+    }
+
+    /**
+     * Fires an event once the row it speaks of is committed.
+     *
+     * Without a transaction around the call that is right here, and a failing
+     * listener reaches the caller. Inside the caller's transaction it waits for
+     * the commit: a job queued by a listener would otherwise look for a row that
+     * is not there yet, and a rollback would leave an announced grant nobody
+     * has. By then there is no caller left to retry, so a failing listener is
+     * reported and the next event still goes out.
+     */
+    private function announce(object $event): void
+    {
+        /** @var bool $waiting set below, so true only if the callback had to wait */
+        $waiting = false;
+
+        DB::afterCommit(function () use ($event, &$waiting): void {
+            try {
+                $this->events->dispatch($event);
+            } catch (Throwable $e) {
+                if (! $waiting) {
+                    throw $e;
+                }
+
+                report(ListenerFailed::while('announcing a change after the commit', $event, $e));
+            }
+        });
+
+        $waiting = true;
     }
 
     private function required(string $value, string $what): string
