@@ -4,6 +4,16 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this package
 follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.8.4] — 2026-12-23
+
+### Fixed
+
+- Every grant event promises a committed row. When the caller wrote inside its own transaction, the event went out before the commit: a job queued by a listener could look for a grant that was not there yet, and a rollback left an announced grant nobody had. The events now wait for the outer commit. A listener that fails then is reported as `ListenerFailed`, and the remaining events still go out. Without a surrounding transaction nothing changes.
+
+### Upgrading
+
+- No migration, no new config key. A listener that has to run inside your own transaction no longer does.
+
 ## [1.8.3] — 2026-11-30
 
 ### Changed

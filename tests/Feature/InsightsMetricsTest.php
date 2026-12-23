@@ -2,6 +2,7 @@
 
 namespace Goldnead\Entitlements\Tests\Feature;
 
+use Goldnead\BrandContext\Models\Brand;
 use Goldnead\Entitlements\Enums\EntitlementState;
 use Goldnead\Entitlements\Integrations\Insights\Active;
 use Goldnead\Entitlements\Integrations\Insights\EntitlementMetric;
@@ -805,14 +806,14 @@ class InsightsMetricsTest extends TestCase
         $this->assertSame(4, (new Active)->value($this->frage()));
 
         // The default brand the sibling's migration writes is id 1, which is
-        // the id the fixture stamps on nine of its ten rows; the second one
-        // created here is id 2, which is F's.
+        // the id the fixture stamps on nine of its ten rows. The second one is
+        // F's and gets its id by hand: MySQL keeps counting past brands other
+        // tests have rolled back.
         $eins = app('brand-context')->default();
-        $zwei = $this->makeBrand('zwei');
+        $zwei = Brand::forceCreate(['id' => 2, 'handle' => 'zwei', 'name' => 'Zwei']);
         $this->enableMultiBrand();
 
         $this->assertSame(1, $eins->id);
-        $this->assertSame(2, $zwei->id, 'the fixture writes brand ids 1 and 2 by hand');
 
         app('brand-context')->runFor($eins, function () {
             $this->assertSame(3, (new Active)->value($this->frage()), "F belongs to the other brand and is not in this brand's stock");
