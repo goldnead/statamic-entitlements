@@ -31,7 +31,7 @@ abstract class TestCase extends Orchestra
         // permissions and the activity bridge, has to be invoked by hand.
         $this->app->getProvider(ServiceProvider::class)?->bootAddon();
 
-        $this->artisan('migrate')->run();
+        $this->migrateAndKeepTheTransaction();
 
         // The CP layout pulls Statamic's own Vite bundle, which is not published
         // into the testbench app. The markup is what we assert on.
@@ -42,6 +42,22 @@ abstract class TestCase extends Orchestra
 
         app('brand-context')->forget();
         ActivityBridge::forget();
+    }
+
+    /**
+     * On MySQL any DDL ends RefreshDatabase's transaction implicitly while
+     * Laravel still counts it open. A test that opens its own transaction then
+     * asks for a savepoint that does not exist, and nothing is rolled back.
+     */
+    protected function migrateAndKeepTheTransaction(): void
+    {
+        $this->artisan('migrate')->run();
+
+        $pdo = DB::connection()->getPdo();
+
+        if (DB::transactionLevel() > 0 && ! $pdo->inTransaction()) {
+            $pdo->beginTransaction();
+        }
     }
 
     /** @var list<string> */

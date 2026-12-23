@@ -8,7 +8,6 @@ use Goldnead\Entitlements\Integrations\WebhookManager\WebhookManagerBridge;
 use Goldnead\StatamicAutomations\ServiceProvider as AutomationsServiceProvider;
 use Goldnead\WebhookManager\Events\TriggerDetected;
 use Goldnead\WebhookManager\WebhookManagerServiceProvider;
-use Illuminate\Support\Facades\DB;
 use ReflectionClass;
 use ReflectionMethod;
 
@@ -60,16 +59,7 @@ abstract class SiblingTestCase extends TestCase
             $this->loadMigrationsFrom(dirname((new ReflectionClass($provider))->getFileName(), 2).'/database/migrations');
         }
 
-        $this->artisan('migrate')->run();
-
-        // On MySQL the siblings' DDL just ended RefreshDatabase's transaction
-        // implicitly while Laravel still counts it open; a test that opens its
-        // own transaction would then ask for a savepoint that does not exist.
-        $pdo = DB::connection()->getPdo();
-
-        if (DB::transactionLevel() > 0 && ! $pdo->inTransaction()) {
-            $pdo->beginTransaction();
-        }
+        $this->migrateAndKeepTheTransaction();
 
         $manager = $this->app->getProvider(WebhookManagerServiceProvider::class);
 

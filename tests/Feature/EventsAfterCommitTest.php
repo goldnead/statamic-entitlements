@@ -43,14 +43,13 @@ it('announces a change after the outer transaction is committed', function () {
 
 it('announces nothing that was rolled back', function () {
     rescue(fn () => DB::transaction(function (): void {
-        Entitlements::grant($this->subject, 'kurs-zurueck', 'manual', 'a');
+        Entitlements::grant($this->subject, 'kurs-a', 'manual', 'a');
 
         throw new RuntimeException('zurück');
     }), report: false);
 
-    // Nur die eigene Zeile: Auf MySQL lassen andere Tests committete Zeilen liegen.
     expect($this->heard)->toBe([])
-        ->and(Entitlement::where('product_slug', 'kurs-zurueck')->exists())->toBeFalse();
+        ->and(Entitlement::count())->toBe(0);
 });
 
 it('reports a listener that fails after the commit, and still announces the rest', function () {
